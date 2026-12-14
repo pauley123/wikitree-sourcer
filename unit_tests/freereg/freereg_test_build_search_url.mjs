@@ -102,6 +102,11 @@ const regressionData = [
     inputPath: "freereg/generalized_data/ref/mar_1894_ken_francis_smith_julia_loughrey",
     typeOfSearch: "marriage",
   },
+  {
+    caseName: "parent_on_child_marriage",
+    inputPath: "freereg/search_url/input/parent_on_child_marriage",
+    typeOfSearch: "marriage",
+  },
 ];
 
 async function runTests(testManager) {

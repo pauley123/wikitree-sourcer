@@ -23,8 +23,9 @@ SOFTWARE.
 */
 
 import { DateUtils } from "../../../base/core/date_utils.mjs";
+import { RT, Role } from "../../../base/core/record_type.mjs";
 import { countyNameToCountyCode } from "../../freecen/core/freecen_chapman_codes.mjs";
-import { dateQualifiers, RT } from "../../../base/core/generalize_data_utils.mjs";
+import { dateQualifiers } from "../../../base/core/generalize_data_utils.mjs";
 
 function addStartAndEndYearFromEventYear(gd, options, eventYear, dateQualifier, fieldData) {
   // compute the start and end birth dates
@@ -64,8 +65,17 @@ function addStartAndEndYearFromEventYear(gd, options, eventYear, dateQualifier, 
   }
 }
 
+function marriageDatesBelongToSelectedPerson(gd) {
+  // A parent, witness or other relative on someone else's marriage has that
+  // couple's date. Only the people who married should use it.
+  return !gd.role || gd.role == Role.Primary || gd.role == Role.Spouse;
+}
+
 function getKnownMarriageYearEntries(gd) {
   let entries = [];
+  if (!marriageDatesBelongToSelectedPerson(gd)) {
+    return entries;
+  }
 
   function addDateObj(dateObj) {
     if (!dateObj || !dateObj.getYearString) {
@@ -75,9 +85,15 @@ function getKnownMarriageYearEntries(gd) {
     if (!year) {
       return;
     }
+    // A plain date is stored with no qualifier. That is the same as NONE,
+    // which Automatic treats as a few years either side, not one year.
+    let qualifier = dateObj.qualifier;
+    if (qualifier == undefined) {
+      qualifier = dateQualifiers.NONE;
+    }
     entries.push({
       year: year,
-      qualifier: dateObj.qualifier,
+      qualifier: qualifier,
     });
   }
 
