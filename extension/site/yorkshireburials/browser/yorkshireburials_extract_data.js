@@ -543,7 +543,9 @@ function extractKnownFieldsFromOtherTables(container, recordTable, result) {
     }
     for (let row of getTableRows(table)) {
       const cells = getRowCells(row);
-      if (cells.length < 2 || cells.length % 2 != 0) {
+      // Only a single label/value row. A wider table is a list of other people,
+      // and pairing its cells would treat the next column heading as a value.
+      if (cells.length != 2) {
         continue;
       }
       for (let cellIndex = 0; cellIndex < cells.length; cellIndex += 2) {
