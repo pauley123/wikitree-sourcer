@@ -24,7 +24,7 @@ SOFTWARE.
 
 import { DateUtils } from "../../../base/core/date_utils.mjs";
 import { countyNameToCountyCode } from "../../freecen/core/freecen_chapman_codes.mjs";
-import { dateQualifiers } from "../../../base/core/generalize_data_utils.mjs";
+import { dateQualifiers, RT } from "../../../base/core/generalize_data_utils.mjs";
 
 function addStartAndEndYearFromEventYear(gd, options, eventYear, dateQualifier, fieldData) {
   // compute the start and end birth dates
@@ -61,6 +61,70 @@ function addStartAndEndYearFromEventYear(gd, options, eventYear, dateQualifier, 
     if (startAndEndDates.endYear) {
       fieldData["end_year"] = startAndEndDates.endYear;
     }
+  }
+}
+
+function getKnownMarriageYearEntries(gd) {
+  let entries = [];
+
+  function addDateObj(dateObj) {
+    if (!dateObj || !dateObj.getYearString) {
+      return;
+    }
+    let year = dateObj.getYearString();
+    if (!year) {
+      return;
+    }
+    entries.push({
+      year: year,
+      qualifier: dateObj.qualifier,
+    });
+  }
+
+  if (gd.spouses) {
+    for (let spouse of gd.spouses) {
+      addDateObj(spouse.marriageDate);
+    }
+  }
+
+  // A marriage record's own date is the marriage year, including when it was
+  // not also stored on a spouse.
+  if (gd.recordType == RT.Marriage || gd.recordType == RT.MarriageRegistration) {
+    addDateObj(gd.inferEventDateObj());
+  }
+
+  return entries;
+}
+
+function addStartAndEndYearForMarriage(gd, options, fieldData) {
+  // Use the same year window as a baptism or burial, centred on each known
+  // marriage year. Several marriages become one search from the earliest
+  // window to the latest. If no marriage year is known, search adult life.
+  let marriageYears = getKnownMarriageYearEntries(gd);
+
+  let bestStart = undefined;
+  let bestEnd = undefined;
+  for (let entry of marriageYears) {
+    let oneField = {};
+    addStartAndEndYearFromEventYear(gd, options, entry.year, entry.qualifier, oneField);
+    if (oneField.start_year != undefined && (bestStart == undefined || oneField.start_year < bestStart)) {
+      bestStart = oneField.start_year;
+    }
+    if (oneField.end_year != undefined && (bestEnd == undefined || oneField.end_year > bestEnd)) {
+      bestEnd = oneField.end_year;
+    }
+  }
+
+  if (bestStart == undefined && bestEnd == undefined) {
+    addStartAndEndYearFromBirthAndDeath(gd, options, fieldData, 14);
+    return;
+  }
+
+  if (bestStart != undefined) {
+    fieldData["start_year"] = bestStart;
+  }
+  if (bestEnd != undefined) {
+    fieldData["end_year"] = bestEnd;
   }
 }
 
@@ -166,7 +230,7 @@ function buildSearchData(input) {
     addStartAndEndYearFromEventYear(gd, options, eventYear, dateQualifier, fieldData);
     fieldData["bu"] = true;
   } else if (type == "marriage") {
-    addStartAndEndYearFromBirthAndDeath(gd, options, fieldData, 14);
+    addStartAndEndYearForMarriage(gd, options, fieldData);
     county = gd.inferBirthCounty();
     if (!county) {
       county = gd.inferDeathCounty();
