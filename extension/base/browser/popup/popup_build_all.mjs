@@ -43,10 +43,29 @@ function addDivWithLabel(menu, text) {
   label.appendChild(document.createTextNode(text));
 
   let div = document.createElement("div");
-  div.className = "menuRowDiv";
+  div.className = "messageLabelInDiv";
   div.appendChild(label);
 
   menu.list.appendChild(div);
+}
+
+function addMessageDivWithLabel(menu, message) {
+  let fragment = document.createDocumentFragment();
+
+  let rowDiv = document.createElement("div");
+  rowDiv.className = "messageRowDiv";
+  fragment.appendChild(rowDiv);
+
+  let labelDiv = document.createElement("div");
+  labelDiv.className = "messageColumnDiv messageLabelDiv";
+  rowDiv.appendChild(labelDiv);
+
+  let label = document.createElement("label");
+  label.className = "messageLabelInDiv";
+  label.innerText = message;
+  labelDiv.appendChild(label);
+
+  menu.list.appendChild(fragment);
 }
 
 function addSourceKeyValuePair(parentElement, key, value, doTruncate) {
@@ -166,6 +185,22 @@ function addExcludeButton(menu, clickFunction) {
   let button = document.createElement("button");
   button.className = "dialogButton";
   button.innerText = "Exclude source";
+  button.onclick = clickFunction;
+  menu.list.appendChild(button);
+}
+
+function addContinueButton(menu, clickFunction) {
+  let button = document.createElement("button");
+  button.className = "dialogButton";
+  button.innerText = "Continue";
+  button.onclick = clickFunction;
+  menu.list.appendChild(button);
+}
+
+function addCancelButton(menu, clickFunction) {
+  let button = document.createElement("button");
+  button.className = "dialogButton";
+  button.innerText = "Cancel";
   button.onclick = clickFunction;
   menu.list.appendChild(button);
 }
@@ -370,4 +405,98 @@ function getUserProvidedVitals(source, message, needs) {
   });
 }
 
-export { getUserClassification, getUserProvidedVitals };
+function getUserChosenFieldValues(source, gd) {
+  return new Promise((resolve, reject) => {
+    let changed = false;
+    let menu = beginMainMenu();
+
+    function addFieldValueSelector(menu, id, labelText, gd, fieldName, changeFunction) {
+      let selector = document.createElement("select");
+      selector.id = id;
+      selector.className = "dialogSelector";
+
+      let values = gd.alternateFieldValues[fieldName];
+
+      let index = 0;
+      for (const value of values) {
+        let option = document.createElement("option");
+        option.value = index++;
+        option.text = value;
+        selector.appendChild(option);
+      }
+
+      selector.addEventListener("change", changeFunction);
+      let label = document.createElement("label");
+      label.className = "dialogInput";
+      label.appendChild(document.createTextNode(labelText));
+      addBreak(label);
+      label.appendChild(selector);
+      menu.list.appendChild(label);
+
+      return selector;
+    }
+
+    addHeading(menu, "A source has alternate values for some fields");
+
+    addSourceDetailsToMenu(menu, source);
+
+    let alternateFieldIndices = {};
+
+    for (let fieldName of Object.keys(gd.alternateFieldValues)) {
+      addBreak(menu.list);
+
+      // Record Type
+      let recordTypeSelector = addFieldValueSelector(
+        menu,
+        fieldName + "Selector",
+        fieldName + ": ",
+        gd,
+        fieldName,
+        function (event) {
+          alternateFieldIndices[fieldName] = Number(event.target.value);
+          changed = true;
+        }
+      );
+    }
+
+    addBreak(menu.list);
+    addBreak(menu.list);
+
+    addContinueButton(menu, function (element) {
+      if (changed) {
+        gd.alternateFieldIndices = alternateFieldIndices;
+      }
+      resolve(changed);
+    });
+
+    endMainMenu(menu);
+  });
+}
+
+function getUserContinueConfirmation(message1, message2, message3) {
+  return new Promise((resolve, reject) => {
+    let menu = beginMainMenu();
+
+    addMessageDivWithLabel(menu, message1);
+
+    if (message2) {
+      addMessageDivWithLabel(menu, message2);
+    }
+
+    if (message3) {
+      addMessageDivWithLabel(menu, message3);
+    }
+
+    addContinueButton(menu, function (element) {
+      resolve(true);
+    });
+
+    addCancelButton(menu, function (element) {
+      resolve(false);
+    });
+
+    endMainMenu(menu);
+  });
+}
+
+export { getUserClassification, getUserProvidedVitals, getUserChosenFieldValues, getUserContinueConfirmation };

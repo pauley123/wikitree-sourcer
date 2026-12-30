@@ -451,6 +451,24 @@ function cleanName(name) {
   return name;
 }
 
+function cleanAge(text) {
+  let age = "";
+  if (text != "999") {
+    age = text.replace(/^0*(\d)/, "$1"); // remove leading zeroes (but not a single zero on its own)
+    // occasionally the age has extra text. e.g. "7 years"
+    if (age && age.length > 1) {
+      if (age.search(/[^\d]/) != -1) {
+        if (age == "0 days") {
+          // FS uses this for any age less than 1 year
+          age = "infant";
+        } else {
+          age = age.replace(/\s*years\s*$/i, "");
+        }
+      }
+    }
+  }
+  return age;
+}
 function cleanOccupation(text) {
   let newText = text;
   if (text && /^[^a-z]+$/.test(text)) {
@@ -544,6 +562,9 @@ function cleanPlace(placeString) {
     placeString = cleanPlace.trim();
   }
 
+  // Sometimes FS puts things in that are not WikiTree approved
+  placeString = placeString.replace(/\,? *British Colonial America/, "");
+
   return placeString;
 }
 
@@ -619,27 +640,260 @@ function selectPlace(placeString, originalPlaceString, isPerson = false) {
     placeString = originalPlaceString;
   }
 
-  // Sometimes FS puts things in that are not WikiTree approved
-  placeString = placeString.replace(/\,? *British Colonial America/, "");
-
   return placeString;
 }
 
+function addFieldAlternateValue(result, fieldName, value) {
+  if (!value || !fieldName) {
+    return;
+  }
+
+  if (!result.alternateFieldValues) {
+    result.alternateFieldValues = {};
+  }
+
+  let alternateValues = result.alternateFieldValues[fieldName];
+
+  if (!alternateValues) {
+    alternateValues = [];
+    result.alternateFieldValues[fieldName] = alternateValues;
+  }
+
+  if (!alternateValues.includes(value)) {
+    alternateValues.push(value);
+  }
+}
+
+function addFieldAlternateValuesByKey(result, fieldName, ed, edKey, cleanFunction) {
+  let value = ed[edKey];
+  if (value) {
+    if (cleanFunction) {
+      value = cleanFunction(value);
+    }
+    addFieldAlternateValue(result, fieldName, value);
+  }
+
+  let alternateValuesKey = edKey + "Alternates";
+  let alternateEdValues = ed[alternateValuesKey];
+  if (alternateEdValues) {
+    for (let alternateValue of alternateEdValues) {
+      if (alternateValue) {
+        if (cleanFunction) {
+          alternateValue = cleanFunction(alternateValue);
+        }
+        addFieldAlternateValue(result, fieldName, alternateValue);
+      }
+    }
+  }
+}
+
+function finalizeFieldAlternateValues(result) {
+  if (result.alternateFieldValues) {
+    for (let fieldName of Object.keys(result.alternateFieldValues)) {
+      let valueArray = result.alternateFieldValues[fieldName];
+      if (valueArray && valueArray.length < 2) {
+        delete result.alternateFieldValues[fieldName];
+      }
+    }
+
+    // now see if there are any fields left
+    let fieldNames = Object.keys(result.alternateFieldValues);
+    if (fieldNames.length == 0) {
+      delete result.alternateFieldValues;
+    }
+  }
+}
+
 function generalizeDataGivenRecordType(ed, result) {
-  if (ed.age) {
-    if (ed.age != "999") {
-      let age = ed.age.replace(/^0*(\d)/, "$1"); // remove leading zeroes (but not a single zero on its own)
-      // occasionally the age has extra text. e.g. "7 years"
-      if (age && age.length > 1) {
-        if (age.search(/[^\d]/) != -1) {
-          if (age == "0 days") {
-            // FS uses this for any age less than 1 year
-            age = "infant";
-          } else {
-            age = age.replace(/\s*years\s*$/i, "");
-          }
+  let eventDate = selectDate(ed.eventDate, ed.eventDateOriginal);
+  let eventYear = ed.eventYear;
+
+  if (eventDate && eventYear) {
+    // occasionally the event date is missing the year and should have it added
+    // E.g. https://www.familysearch.org/ark:/61903/1:1:QPZ7-YXKC?lang=en
+    // BUT. Sometime (e.g. on https://www.familysearch.org/ark:/61903/1:1:QGLK-B6K4?lang=en )
+    // we get:
+    // "eventDate": "1 January 1782",
+    // "eventYear": "1641-1813",
+    // In that case we do not want to include the "eventYear"
+    if (eventYear.length == 4) {
+      if (!eventDate.includes(eventYear)) {
+        eventDate += " " + eventYear;
+      }
+    }
+  }
+
+  result.setEventDate(eventDate);
+  result.setEventYear(eventYear);
+
+  if (!ed.eventDate && !ed.eventDateOriginal && !ed.eventYear) {
+    // this can happen for a census
+    // See: us_sd_census_1905_j_stoner
+    if (result.recordType == RT.Census) {
+      if (ed.collectionTitle && ed.collectionTitle.includes("Census")) {
+        let yearStrings = ed.collectionTitle.match(/\d\d\d\d/);
+        if (yearStrings.length == 1) {
+          let eventYear = yearStrings[0];
+          result.setEventYear(eventYear);
         }
       }
+    }
+  }
+
+  if (result.role && result.role != Role.Primary) {
+    if (result.recordType == RT.Burial) {
+      let deathDate = selectDate(ed.relatedPersonDeathDate, ed.relatedPersonDeathDateOriginal);
+      let deathYear = ed.relatedPersonDeathYear;
+      result.setPrimaryPersonDeathDate(deathDate);
+      result.setPrimaryPersonDeathYear(deathYear);
+    } else if (
+      result.recordType == RT.Baptism ||
+      result.recordType == RT.BirthRegistration ||
+      result.recordType == RT.Birth
+    ) {
+      let birthDate = selectDate(ed.relatedPersonBirthDate, ed.relatedPersonBirthDateOriginal);
+      let birthYear = ed.relatedPersonBirthYear;
+      result.setPrimaryPersonBirthDate(birthDate);
+      result.setPrimaryPersonBirthYear(birthYear);
+    } else {
+      // might as well store all possible ones
+      let birthDate = selectDate(ed.relatedPersonBirthDate, ed.relatedPersonBirthDateOriginal);
+      let birthYear = ed.relatedPersonBirthYear;
+      result.setPrimaryPersonBirthDate(birthDate);
+      result.setPrimaryPersonBirthYear(birthYear);
+      let deathDate = selectDate(ed.relatedPersonDeathDate, ed.relatedPersonDeathDateOriginal);
+      let deathYear = ed.relatedPersonDeathYear;
+      result.setPrimaryPersonDeathDate(deathDate);
+      result.setPrimaryPersonDeathYear(deathYear);
+    }
+  }
+
+  let eventPlace = selectPlace(ed.eventPlace, ed.eventPlaceOriginal, false);
+
+  if (result.alternateFieldIndices && result.alternateFieldIndices["Event Place"] != -1) {
+    let index = result.alternateFieldIndices["Event Place"];
+    if (index != -1) {
+      let newEventPlace = result.alternateFieldValues["Event Place"][index];
+      if (newEventPlace) {
+        eventPlace = newEventPlace;
+        result.setEventPlace(eventPlace);
+      }
+    }
+  } else {
+    if (ed.documentRecordData) {
+      addFieldAlternateValue(result, "Event Place", cleanPlace(ed.documentRecordData["Event Place"]));
+      //addFieldAlternateValue(result, "Event Place", cleanPlace(ed.documentRecordData["Event Place (Original)"]));
+    }
+
+    addFieldAlternateValuesByKey(result, "Event Place", ed, "eventPlace", cleanPlace);
+    addFieldAlternateValuesByKey(result, "Event Place", ed, "eventPlaceOriginal", cleanPlace);
+
+    // sometimes the event place info is in other fields
+    let constructedEventPlace = "";
+    if (ed.eventCity) {
+      constructedEventPlace += ed.eventCity;
+    }
+    if (ed.eventCounty) {
+      if (constructedEventPlace) {
+        constructedEventPlace += ", ";
+      }
+      constructedEventPlace += ed.eventCounty;
+    }
+    if (ed.eventState) {
+      if (constructedEventPlace) {
+        constructedEventPlace += ", ";
+      }
+      constructedEventPlace += ed.eventState;
+    }
+    if (ed.eventCountry) {
+      if (constructedEventPlace) {
+        constructedEventPlace += ", ";
+      }
+      constructedEventPlace += ed.eventCountry;
+    }
+
+    addFieldAlternateValue(result, "Event Place", cleanPlace(constructedEventPlace));
+
+    if (result.alternateFieldValues && result.alternateFieldValues["Event Place"]) {
+      result.setEventPlace(result.alternateFieldValues["Event Place"][0]);
+    }
+
+    finalizeFieldAlternateValues(result);
+  }
+
+  // sometimes there is a street address in document data
+  if (result.eventPlace && ed.documentRecordData && ed.documentRecordData["Address"]) {
+    let streetAddress = ed.documentRecordData["Address"];
+    if (!(eventPlace && eventPlace.includes(streetAddress))) {
+      result.eventPlace.streetAddress = streetAddress;
+    }
+  }
+
+  let residencePlace = ed.residence;
+  if (!residencePlace && ed.recordData && ed.recordData["Note Res Place"]) {
+    // sometimes this is a field that is not on the residence fact
+    residencePlace = ed.recordData["Note Res Place"];
+  }
+  if (!residencePlace && ed.recordData && ed.recordData["Previous Residence Place"]) {
+    // sometimes this is a field that is not on the residence fact
+    residencePlace = ed.recordData["Previous Residence Place"];
+  }
+  if (!residencePlace && ed.residenceOriginal) {
+    // sometimes this is useful but other times it is rubbish
+    let lcResidence = ed.residenceOriginal.toLowerCase();
+    if (!lcResidence.startsWith("same ")) {
+      let commaIndex = lcResidence.indexOf(",");
+      if (commaIndex == -1) {
+        if (!(eventPlace && eventPlace.includes(ed.residenceOriginal))) {
+          residencePlace = ed.residenceOriginal;
+        }
+      }
+    }
+  }
+
+  if (residencePlace && result.eventPlace && result.recordType == RT.Census) {
+    // at least in 1841 census this is the street address
+    // but for a marriage it is not
+    result.eventPlace.streetAddress = cleanPlace(residencePlace);
+  } else if (residencePlace) {
+    result.setResidencePlace(cleanPlace(residencePlace));
+  }
+
+  if (result.eventPlace) {
+    // there is an event place. But sometimes this isn't really the event place
+    // For example for US SS Death Index it is the last residence place
+    if (
+      ed.collectionTitle == "United States Social Security Death Index" ||
+      ed.collectionTitle == "United States, Social Security Death Index" ||
+      ed.collectionTitle == "United States, Social Security Numerical Identification Files (NUMIDENT), 1936-2007" ||
+      ed.factType == "SocialProgramCorrespondence"
+    ) {
+      result.residencePlace = result.eventPlace;
+      delete result.eventPlace;
+    }
+  }
+
+  if (ed.registrationDistrict) {
+    result.registrationDistrict = ed.registrationDistrict;
+  }
+
+  if (ed.registrationQuarter) {
+    let quarter = -1;
+    let fsQuarter = ed.registrationQuarter;
+    for (let quarterName of quarterNames) {
+      if (fsQuarter == quarterName.name) {
+        quarter = quarterName.value;
+        break;
+      }
+    }
+    if (quarter != -1) {
+      result.setEventQuarter(quarter);
+    }
+  }
+
+  if (ed.age) {
+    let age = cleanAge(ed.age);
+    if (age) {
       if (result.recordType == RT.DeathRegistration || result.recordType == RT.Death) {
         result.ageAtDeath = age;
       } else {
@@ -706,7 +960,10 @@ function generalizeDataGivenRecordType(ed, result) {
           resultSpouse.name.setSuffix(ed.spouseSuffix);
         }
         if (ed.spouseAge) {
-          resultSpouse.age = ed.spouseAge;
+          let age = cleanAge(ed.spouseAge);
+          if (age) {
+            resultSpouse.age = age;
+          }
         }
         result.spouses.push(resultSpouse);
       }
@@ -745,7 +1002,10 @@ function generalizeDataGivenRecordType(ed, result) {
         resultSpouse.name.setSuffix(ed.spouseSuffix);
       }
       if (ed.spouseAge) {
-        resultSpouse.age = ed.spouseAge;
+        let age = cleanAge(ed.spouseAge);
+        if (age) {
+          resultSpouse.age = age;
+        }
       }
       if (ed.spouseGender) {
         resultSpouse.personGender = ed.spouseGender;
@@ -901,7 +1161,10 @@ function generalizeDataGivenRecordType(ed, result) {
         resultSpouse.name.setSuffix(ed.spouseSuffix);
       }
       if (ed.spouseAge) {
-        resultSpouse.age = ed.spouseAge;
+        let age = cleanAge(ed.spouseAge);
+        if (age) {
+          resultSpouse.age = age;
+        }
       }
     } else if (ed.relatedPersonSpouseFullName || ed.relatedPersonSpouseSurname || ed.relatedPersonSpouseGivenName) {
       resultSpouse.name = new NameObj();
@@ -1411,174 +1674,6 @@ function generalizeData(input) {
   let deathPlace = selectPlace(ed.deathPlace, ed.deathPlaceOriginal, isPerson);
   result.setDeathPlace(deathPlace);
 
-  let eventDate = selectDate(ed.eventDate, ed.eventDateOriginal);
-  let eventYear = ed.eventYear;
-
-  if (eventDate && eventYear) {
-    // occasionally the event date is missing the year and should have it added
-    // E.g. https://www.familysearch.org/ark:/61903/1:1:QPZ7-YXKC?lang=en
-    // BUT. Sometime (e.g. on https://www.familysearch.org/ark:/61903/1:1:QGLK-B6K4?lang=en )
-    // we get:
-    // "eventDate": "1 January 1782",
-    // "eventYear": "1641-1813",
-    // In that case we do not want to include the "eventYear"
-    if (eventYear.length == 4) {
-      if (!eventDate.includes(eventYear)) {
-        eventDate += " " + eventYear;
-      }
-    }
-  }
-
-  result.setEventDate(eventDate);
-  result.setEventYear(eventYear);
-
-  if (!ed.eventDate && !ed.eventDateOriginal && !ed.eventYear) {
-    // this can happen for a census
-    // See: us_sd_census_1905_j_stoner
-    if (result.recordType == RT.Census) {
-      if (ed.collectionTitle && ed.collectionTitle.includes("Census")) {
-        let yearStrings = ed.collectionTitle.match(/\d\d\d\d/);
-        if (yearStrings.length == 1) {
-          let eventYear = yearStrings[0];
-          result.setEventYear(eventYear);
-        }
-      }
-    }
-  }
-
-  let eventPlace = selectPlace(ed.eventPlace, ed.eventPlaceOriginal, isPerson);
-
-  if (result.role && result.role != Role.Primary) {
-    if (result.recordType == RT.Burial) {
-      let deathDate = selectDate(ed.relatedPersonDeathDate, ed.relatedPersonDeathDateOriginal);
-      let deathYear = ed.relatedPersonDeathYear;
-      result.setPrimaryPersonDeathDate(deathDate);
-      result.setPrimaryPersonDeathYear(deathYear);
-    } else if (
-      result.recordType == RT.Baptism ||
-      result.recordType == RT.BirthRegistration ||
-      result.recordType == RT.Birth
-    ) {
-      let birthDate = selectDate(ed.relatedPersonBirthDate, ed.relatedPersonBirthDateOriginal);
-      let birthYear = ed.relatedPersonBirthYear;
-      result.setPrimaryPersonBirthDate(birthDate);
-      result.setPrimaryPersonBirthYear(birthYear);
-    } else {
-      // might as well store all possible ones
-      let birthDate = selectDate(ed.relatedPersonBirthDate, ed.relatedPersonBirthDateOriginal);
-      let birthYear = ed.relatedPersonBirthYear;
-      result.setPrimaryPersonBirthDate(birthDate);
-      result.setPrimaryPersonBirthYear(birthYear);
-      let deathDate = selectDate(ed.relatedPersonDeathDate, ed.relatedPersonDeathDateOriginal);
-      let deathYear = ed.relatedPersonDeathYear;
-      result.setPrimaryPersonDeathDate(deathDate);
-      result.setPrimaryPersonDeathYear(deathYear);
-    }
-  }
-
-  if (!eventPlace) {
-    // sometimes the event place info is in other fields
-    eventPlace = "";
-    if (ed.eventCity) {
-      eventPlace += ed.eventCity;
-    }
-    if (ed.eventCounty) {
-      if (eventPlace) {
-        eventPlace += ", ";
-      }
-      eventPlace += ed.eventCounty;
-    }
-    if (ed.eventState) {
-      if (eventPlace) {
-        eventPlace += ", ";
-      }
-      eventPlace += ed.eventState;
-    }
-    if (ed.eventCountry) {
-      if (eventPlace) {
-        eventPlace += ", ";
-      }
-      eventPlace += ed.eventCountry;
-    }
-
-    if (!eventPlace) {
-      if (ed.documentRecordData) {
-        eventPlace = ed.documentRecordData["Event Place"];
-      }
-    }
-  }
-
-  result.setEventPlace(cleanPlace(eventPlace));
-
-  // sometimes there is a street address in document data
-  if (result.eventPlace && ed.documentRecordData && ed.documentRecordData["Address"]) {
-    let streetAddress = ed.documentRecordData["Address"];
-    if (!(eventPlace && eventPlace.includes(streetAddress))) {
-      result.eventPlace.streetAddress = streetAddress;
-    }
-  }
-
-  let residencePlace = ed.residence;
-  if (!residencePlace && ed.recordData && ed.recordData["Note Res Place"]) {
-    // sometimes this is a field that is not on the residence fact
-    residencePlace = ed.recordData["Note Res Place"];
-  }
-  if (!residencePlace && ed.recordData && ed.recordData["Previous Residence Place"]) {
-    // sometimes this is a field that is not on the residence fact
-    residencePlace = ed.recordData["Previous Residence Place"];
-  }
-  if (!residencePlace && ed.residenceOriginal) {
-    // sometimes this is useful but other times it is rubbish
-    let lcResidence = ed.residenceOriginal.toLowerCase();
-    if (!lcResidence.startsWith("same ")) {
-      let commaIndex = lcResidence.indexOf(",");
-      if (commaIndex == -1) {
-        if (!(eventPlace && eventPlace.includes(ed.residenceOriginal))) {
-          residencePlace = ed.residenceOriginal;
-        }
-      }
-    }
-  }
-
-  if (residencePlace && result.eventPlace) {
-    // at least in 1841 census this is the street address
-    result.eventPlace.streetAddress = cleanPlace(residencePlace);
-  } else if (residencePlace) {
-    result.setResidencePlace(cleanPlace(residencePlace));
-  }
-
-  if (result.eventPlace) {
-    // there is an event place. But sometimes this isn't really the event place
-    // For example for US SS Death Index it is the last residence place
-    if (
-      ed.collectionTitle == "United States Social Security Death Index" ||
-      ed.collectionTitle == "United States, Social Security Death Index" ||
-      ed.collectionTitle == "United States, Social Security Numerical Identification Files (NUMIDENT), 1936-2007" ||
-      ed.factType == "SocialProgramCorrespondence"
-    ) {
-      result.residencePlace = result.eventPlace;
-      delete result.eventPlace;
-    }
-  }
-
-  if (ed.registrationDistrict) {
-    result.registrationDistrict = ed.registrationDistrict;
-  }
-
-  if (ed.registrationQuarter) {
-    let quarter = -1;
-    let fsQuarter = ed.registrationQuarter;
-    for (let quarterName of quarterNames) {
-      if (fsQuarter == quarterName.name) {
-        quarter = quarterName.value;
-        break;
-      }
-    }
-    if (quarter != -1) {
-      result.setEventQuarter(quarter);
-    }
-  }
-
   if (ed.pageType == "person") {
     generalizeDataForPerson(ed, result);
   } else {
@@ -1677,4 +1772,16 @@ function generalizeData(input) {
   return result;
 }
 
-export { generalizeData, generalizeDataGivenRecordType };
+function regeneralizeDataWithAlternatesSelected(input) {
+  //console.log("regeneralizeDataWithAlternatesSelected, input is:");
+  //console.log(input);
+
+  let gd = input.generalizedData;
+  gd.alternateFieldIndices = input.alternateFieldIndices;
+
+  if (gd.alternateFieldIndices) {
+    generalizeDataGivenRecordType(input.extractedData, gd);
+  }
+}
+
+export { generalizeData, generalizeDataGivenRecordType, regeneralizeDataWithAlternatesSelected };

@@ -20,16 +20,5 @@
   },
   "recordId": "8CB57B0E2C798B6939E89382131D5062",
   "title": "Department of Health, Divorce Index, 1969-2017 - Boesel - Naomie - Brice - Et Al.",
-  "preferredCitation": "[Identification of item], Department of Health, Divorce Index, 1969-2017, Washington State Archives, Digital Archives, http://digitalarchives.wa.gov, [date accessed].",
-  "ambiguousPerson": true,
-  "ambiguousPersonArray": [
-    {
-      "name": "Naomie Boesel (spouse A)",
-      "id": "spouseA"
-    },
-    {
-      "name": "Brice Boesel (spouse B)",
-      "id": "spouseB"
-    }
-  ]
+  "preferredCitation": "[Identification of item], Department of Health, Divorce Index, 1969-2017, Washington State Archives, Digital Archives, http://digitalarchives.wa.gov, [date accessed]."
 }

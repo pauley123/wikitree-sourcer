@@ -25,6 +25,7 @@ SOFTWARE.
 import { buildNarrative } from "./narrative_builder.mjs";
 import { DataString } from "./data_string.mjs";
 import { DateObj } from "./generalize_data_utils.mjs";
+import { DateUtils } from "./date_utils.mjs";
 
 // The different parts of a citation are:
 //
@@ -59,22 +60,8 @@ class CitationBuilder {
   }
 
   getDateString(generalizedData, date) {
-    const monthStrings = [
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December",
-    ];
-
-    let dateString = "" + date.getDate() + " " + monthStrings[date.getMonth()] + " " + date.getFullYear();
+    let monthName = DateUtils.monthNumToFullMonthName(date.getMonth() + 1);
+    let dateString = "" + date.getDate() + " " + monthName + " " + date.getFullYear();
 
     let format = this.options.citation_general_accessedDateFormat;
     if (format != "long") {
@@ -399,6 +386,61 @@ class CitationBuilder {
     return dataListString;
   }
 
+  getRefName(gd) {
+    function shortHash(input) {
+      const str = String(input ?? "");
+      let hash = 0x811c9dc5;
+
+      for (let i = 0; i < str.length; i++) {
+        hash ^= str.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+      }
+
+      return (hash >>> 0).toString(36);
+    }
+
+    if (!gd) {
+      return "";
+    }
+
+    let options = this.options;
+    const refNameOption = options.citation_general_namedReferences;
+    if (refNameOption == "none") {
+      return "";
+    }
+
+    if (refNameOption == "siteLabelYearHash") {
+      const siteName = gd.sourceOfData;
+      let refName = siteName;
+      let label = this.meaningfulTitle;
+      let year = gd.inferEventYear();
+      if (label) {
+        if (year && label.startsWith(year)) {
+          label = label.substring(year.length).trim();
+        }
+        if (label) {
+          // ensure that the first character of each word is uppercase
+          label = label.replace(/ +([a-z])/g, (match) => match.toUpperCase());
+          // remove all spaces
+          label = label.replace(/ +/g, "");
+          refName += "_" + label;
+        }
+      }
+      if (year) {
+        refName += "_" + year;
+      }
+      let hashSource = [this.sourceTitle, this.sourceReference];
+      const hash = shortHash(hashSource);
+      if (hash) {
+        refName += "_" + hash;
+      }
+
+      return refName;
+    }
+
+    return "";
+  }
+
   getCitationString(generalizedData = null) {
     let options = this.options;
     let target = options.citation_general_target;
@@ -454,7 +496,12 @@ class CitationBuilder {
       if (this.type == "source") {
         citation += "* ";
       } else {
-        citation += "<ref>";
+        const refName = this.getRefName(generalizedData);
+        if (refName) {
+          citation += "<ref name=" + refName + ">";
+        } else {
+          citation += "<ref>";
+        }
       }
 
       if (this.type != "source" && options.citation_general_addNewlinesWithinRefs) {

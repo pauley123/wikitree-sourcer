@@ -45,6 +45,7 @@ import {
   addStandardMenuEnd,
   addShowCitationAssistantMenuItem,
   buildMinimalMenuWithMessage,
+  addAlternateSelectorMenuItems,
 } from "/base/browser/popup/popup_menu_blocks.mjs";
 
 import { logDebug } from "/base/core/log_debug.mjs";
@@ -52,6 +53,8 @@ import { logDebug } from "/base/core/log_debug.mjs";
 import { addSearchMenus } from "/base/browser/popup/popup_search.mjs";
 
 import { addSavePersonDataMenuItem } from "/base/browser/popup/popup_person_data.mjs";
+import { getCollectedCitations } from "/base/browser/common/collected_citations.mjs";
+import { addCollectCitationsMenuItem } from "/base/browser/popup/popup_collect_citations.mjs";
 
 import {
   clearCitation,
@@ -69,7 +72,11 @@ import { writeToClipboard, clearClipboard } from "/base/browser/popup/popup_clip
 import { initPopup } from "/base/browser/popup/popup_init.mjs";
 
 import { RT } from "/base/core/record_type.mjs";
-import { generalizeData, generalizeDataGivenRecordType } from "../core/fs_generalize_data.mjs";
+import {
+  generalizeData,
+  generalizeDataGivenRecordType,
+  regeneralizeDataWithAlternatesSelected,
+} from "../core/fs_generalize_data.mjs";
 import { buildCitation } from "../core/fs_build_citation.mjs";
 import { buildHouseholdTable } from "/base/core/table_builder.mjs";
 
@@ -323,7 +330,36 @@ async function fsBuildAllCitationsAction(data, citationType) {
 
       let excludedSourcesMessage = getExcludedSourcesString(response);
 
-      if (response.citationsString) {
+      if (data.collectedCitations) {
+        // the citations were added to the collection
+        let message1 = response.citationCount + " citations were added to the collection";
+        let message2 = "";
+        if (response.citationsStringType == "source") {
+          message2 = "\nThese are source type citations and should be pasted after the Sources heading.";
+        } else {
+          message2 = "\nThese are inline citations and should be pasted before the Sources heading.";
+          if (response.citationsStringType == "narrative") {
+            message2 += "\n\nNote that the narrative strings generated are just starting points for you to add detail.";
+          }
+        }
+
+        if (excludedSourcesMessage) {
+          message2 += excludedSourcesMessage;
+        }
+
+        let iconType = "check";
+        let errorMessage = "";
+        if (response.failureCount || response.linkedRecordFailureCount || response.sharingLinksFailureCount) {
+          iconType = "warning";
+          errorMessage = getIncompleteCitationsString(response);
+        }
+
+        if (iconType == "check") {
+          displayMessageWithIconThenClosePopup(iconType, message1, message2);
+        } else {
+          displayMessageWithIcon(iconType, message1, message2, errorMessage1);
+        }
+      } else if (response.citationsString) {
         if (saveUnitTestData) {
           fsSaveUnitTestDataForAllCitations(input, response);
         } else {
@@ -353,7 +389,10 @@ async function fsBuildAllCitationsAction(data, citationType) {
           writeToClipboard(response.citationsString, message, false, message2, iconType, errorMessage);
         }
       } else {
-        const message = "All sources were excluded due to option settings.";
+        let message = "All sources were excluded due to option settings.";
+        if (response.wasAborted) {
+          message = "The action was terminated due to errors or by the user and no citations were built.";
+        }
 
         displayMessageWithIcon("warning", message, excludedSourcesMessage);
       }
@@ -644,11 +683,19 @@ async function addCreateSourceMenuItems(menu, data, tabId, backFunction) {
   await addSetCreateSourceFieldsFromCitationMenuItem(menu, data, tabId, backFunction);
 }
 
-function addBuildAllCitationsMenuItem(menu, data, backFunction) {
+async function addBuildAllCitationsMenuItem(menu, data, backFunction) {
   if (data.extractedData.sourceIds && data.extractedData.sourceIds.length > 0) {
+    let collectedCitations = await getCollectedCitations();
+
+    let menuText = "Build All Citations";
+    if (collectedCitations && collectedCitations.citations) {
+      menuText = "Add All Citations to Collection";
+      data.collectedCitations = collectedCitations;
+    }
+
     addMenuItemWithSubmenu(
       menu,
-      "Build All Citations",
+      menuText,
       function (element) {
         let citationType = options.buildAll_fs_citationType;
         fsBuildAllCitationsAction(data, citationType);
@@ -658,6 +705,8 @@ function addBuildAllCitationsMenuItem(menu, data, backFunction) {
       }
     );
   }
+
+  await addCollectCitationsMenuItem(menu, data, backFunction);
 }
 
 function addBuildAllCitationsSubmenuMenuItem(menu, data, text, citationType) {
@@ -701,18 +750,20 @@ function setupBuildAllCitationsSubmenu(data, backFunction) {
   addBuildAllCitationsSubmenuMenuItem(menu, data, "Narratives plus inline citations", "narrative");
   addBuildAllCitationsSubmenuMenuItem(menu, data, "Inline citations", "inline");
   addBuildAllCitationsSubmenuMenuItem(menu, data, "Source citations", "source");
-  addBuildAllCitationsSubmenuMenuItem(
-    menu,
-    data,
-    "Inline citations using text on FS Sources page only",
-    "fsSourceInfoInline"
-  );
-  addBuildAllCitationsSubmenuMenuItem(
-    menu,
-    data,
-    "Source citations using text on FS Sources page only",
-    "fsSourceInfoSource"
-  );
+  if (!data.collectedCitations) {
+    addBuildAllCitationsSubmenuMenuItem(
+      menu,
+      data,
+      "Inline citations using text on FS Sources page only",
+      "fsSourceInfoInline"
+    );
+    addBuildAllCitationsSubmenuMenuItem(
+      menu,
+      data,
+      "Source citations using text on FS Sources page only",
+      "fsSourceInfoSource"
+    );
+  }
 
   endMainMenu(menu);
 }
@@ -730,6 +781,19 @@ async function setupFsPopupMenu(extractedData, tabId) {
 
   //console.log("setupFsPopupMenu: extractedData is:");
   //console.log(extractedData);
+
+  if (typeof extractDataFromFetch !== "function") {
+    // this function should be defined because fs_extract_data.js is included as a script
+    // is fs_popup.html. However, it is possible to get here when the extension popup uses the generic
+    // popup.html. In this case we should prompt the user to reload the page in the browser.
+    let message = "WikiTree Sourcer is not properly initialized for this page.";
+    message += "\n\nIt looks like a FamilySearch page but the extension may have updated after this page";
+    message += " was loaded.";
+    message += "\n\nTry reloading the current page in the browser.";
+    let data = { extractedData: extractedData };
+    buildMinimalMenuWithMessage(message, data, backFunction);
+    return;
+  }
 
   if (
     !extractedData ||
@@ -769,10 +833,14 @@ async function setupFsPopupMenu(extractedData, tabId) {
   let menu = beginMainMenu();
 
   if (extractedData.pageType == "record") {
+    addAlternateSelectorMenuItems(menu, data.generalizedData, data, function () {
+      regeneralizeDataWithAlternatesSelected(data);
+    });
+
     await addSearchMenus(menu, data, backFunction, "fs");
     addMenuDivider(menu);
 
-    addBuildCitationMenuItems(menu, data, fsBuildCitation, backFunction, generalizeDataGivenRecordType);
+    await addBuildCitationMenuItems(menu, data, fsBuildCitation, backFunction, generalizeDataGivenRecordType);
     addFsBuildHouseholdTableMenuItem(menu, data);
     addFsOpenExternalImageMenuItem(menu, data);
   } else if (extractedData.pageType == "image") {
@@ -785,7 +853,7 @@ async function setupFsPopupMenu(extractedData, tabId) {
     await addSearchMenus(menu, data, backFunction, "fs");
     addMenuDivider(menu);
     addSavePersonDataMenuItem(menu, data, fsGetAllCitationsForSavePersonData);
-    addBuildAllCitationsMenuItem(menu, data, backFunction);
+    await addBuildAllCitationsMenuItem(menu, data, backFunction);
     addBuildListsMenuItem(menu, data, backFunction);
     addBuildFsTemplateMenuItem(menu, data);
   } else if (extractedData.pageType == "book") {

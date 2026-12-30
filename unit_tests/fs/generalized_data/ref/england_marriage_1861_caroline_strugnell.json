@@ -15,8 +15,18 @@
     "dateString": "14 January 1861",
     "yearString": "1861"
   },
+  "alternateFieldValues": {
+    "Event Place": [
+      "Fareham, Hampshire, England, United Kingdom",
+      "St Peter St Paul And St Andrew's Cathedral, Peterborough, Northamptonshire, England, United Kingdom",
+      "SS Peter & Paul, Fareham, Hampshire, England"
+    ]
+  },
   "eventPlace": {
     "placeString": "Fareham, Hampshire, England, United Kingdom"
+  },
+  "residencePlace": {
+    "placeString": "Fareham"
   },
   "ageAtEvent": "35",
   "spouses": [
