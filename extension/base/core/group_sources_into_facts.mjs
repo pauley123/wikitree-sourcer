@@ -655,28 +655,20 @@ function attemptToMergeSourceIntoPriorFact(source, result, type, options) {
     // we would like these to merge OK for example:
     //   St Pancras, Middlesex, England
     //   Kentish Town, St Pancras, London, Middlesex, England
-    // So if every term in one name if also in the other name in the same order it is OK
+    // So if every term in one name if also in the other name it matches
     function areAllTermsInOtherTerms(termsA, termsB) {
-      let termBStartIndex = 0;
+      let cleanSetB = new Set(termsB.map((t) => cleanTerm(t)));
+
       for (let termA of termsA) {
         let cleanTermA = cleanTerm(termA);
-        let foundTermA = false;
-        for (let termBIndex = termBStartIndex; termBIndex < termsB.length; termBIndex++) {
-          let cleanTermB = cleanTerm(termsB[termBIndex]);
-          if (cleanTermA == cleanTermB) {
-            termBStartIndex = termBIndex + 1;
-            foundTermA = true;
-            break;
-          }
-          // We would also like these to match:
-          // Wimbledon, Surrey, England.
-          // Holy Trinity and St Peter, South Wimbledon, Holy Trinity and St Peter, Surrey, England.
-          if (cleanTermB.startsWith(cleanTermA) || cleanTermB.endsWith(cleanTermA)) {
-            foundTermA = true;
-            break;
-          }
+        let found = cleanSetB.has(cleanTermA);
+
+        if (!found) {
+          // Optional: allow partial substring match for variants like "South Wimbledon" vs "Wimbledon"
+          found = Array.from(cleanSetB).some((b) => b.includes(cleanTermA) || cleanTermA.includes(b));
         }
-        if (!foundTermA) {
+
+        if (!found) {
           return false;
         }
       }
@@ -967,6 +959,64 @@ function attemptToMergeSourceIntoPriorFact(source, result, type, options) {
     return mergedSpouses;
   }
 
+  function mergeHouseholds(fields, array, household, priorFact) {
+    let fieldsA = fields;
+    let arrayA = array;
+    let fieldsB = household.fields;
+    let arrayB = household.array;
+
+    let mergedHousehold = { fields: [], array: [] };
+
+    // if one is missing a household then use the other
+    let hasHouseholdA = fieldsA && fieldsA.length && arrayA && arrayA.length;
+    let hasHouseholdB = fieldsB && fieldsB.length && arrayB && arrayB.length;
+
+    if (!hasHouseholdA) {
+      if (hasHouseholdB) {
+        mergedHousehold.fields = fieldsB;
+        mergedHousehold.array = arrayB;
+        return mergedHousehold;
+      } else {
+        return undefined;
+      }
+    } else if (!hasHouseholdB) {
+      mergedHousehold.fields = fieldsA;
+      mergedHousehold.array = arrayA;
+      return mergedHousehold;
+    }
+
+    // if they have a different number of people then don't merge
+    if (arrayA.length != arrayB.length) {
+      return "nomatch";
+    }
+
+    // if the fields are different then, creat a combined set of fields
+    let mergedFields = fieldsA;
+    if (fieldsA.length != fieldsB.length) {
+      const combineUnique = (arr1, arr2) => [...new Set([...arr1, ...arr2])];
+      mergedFields = combineUnique(fieldsA, fieldsB);
+    }
+
+    // set the result to hasHouseholdA to start
+    mergedHousehold.fields = mergedFields;
+    mergedHousehold.array = arrayA;
+
+    // now go through the cell values and try to merge them
+    for (let rowIndex = 0; rowIndex < arrayA.length; rowIndex++) {
+      for (let colIndex = 0; colIndex < mergedFields.length; colIndex++) {
+        let field = mergedFields[colIndex];
+        let rowA = arrayA[rowIndex];
+        let rowB = arrayB[rowIndex];
+        let cellA = rowA[field];
+        let cellB = rowB[field];
+
+        if (!cellA && cellB) {
+          mergedHousehold.array[rowIndex][field] = cellB;
+        }
+      }
+    }
+  }
+
   let merged = false;
 
   let gd = source.generalizedData;
@@ -982,6 +1032,7 @@ function attemptToMergeSourceIntoPriorFact(source, result, type, options) {
   let mothersMaidenName = gd.mothersMaidenName;
   let parents = gd.parents;
   let spouses = gd.spouses;
+  let household = { fields: gd.householdArrayFields, array: gd.householdArray };
   let birthDateObj = gd.birthDate;
   let deathDateObj = gd.deathDate;
   let registrationDistrict = gd.registrationDistrict;
@@ -1059,6 +1110,16 @@ function attemptToMergeSourceIntoPriorFact(source, result, type, options) {
 
       let mergedSpouses = mergeSpouses(mergedGd.spouses, spouses, priorFact);
       if (mergedSpouses == "nomatch") {
+        continue;
+      }
+
+      let mergedHousehold = mergeHouseholds(
+        mergedGd.householdArrayFields,
+        mergedGd.householdArray,
+        household,
+        priorFact
+      );
+      if (mergedHousehold == "nomatch") {
         continue;
       }
 
@@ -1143,6 +1204,10 @@ function attemptToMergeSourceIntoPriorFact(source, result, type, options) {
       }
       if (mergedSpouses) {
         mergedGd.spouses = mergedSpouses;
+      }
+      if (mergedHousehold) {
+        mergedGd.householdArrayFields = mergedHousehold.fields;
+        mergedGd.householdArray = mergedHousehold.array;
       }
       mergedGd.mothersMaidenName = mergedMmn;
       mergedGd.birthDate = mergedBirthDateObj;

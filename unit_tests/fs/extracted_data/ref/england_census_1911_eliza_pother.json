@@ -19,6 +19,10 @@
   "eventDateOriginal": "1911",
   "eventDate": "1911",
   "eventPlaceOriginal": "Wood Norton, Wood Norton E Dereham, Norfolk, England",
+  "eventPlaceOriginalAlternates": [
+    "Wood Norton, Norfolk, England, United Kingdom",
+    "Wood Norton, Wood Norton E Dereham, Norfolk, England"
+  ],
   "eventPlace": "Wood Norton, Norfolk, England, United Kingdom",
   "registrationDistrict": "Aylsham",
   "eventPlaceL2": "Norfolk",

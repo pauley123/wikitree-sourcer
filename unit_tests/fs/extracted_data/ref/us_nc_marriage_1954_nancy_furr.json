@@ -12,6 +12,11 @@
   "eventDateOriginal": "13 Jun 1954",
   "eventDate": "13 Jun 1954",
   "eventYear": "1954",
+  "eventPlaceOriginalAlternates": [
+    "Mecklenburg",
+    "Charlotte, Mecklenburg, North Carolina, United States",
+    "Charlotte"
+  ],
   "eventPlace": "Charlotte, Mecklenburg, North Carolina, United States",
   "relatedPersonFactType": "Marriage",
   "relationshipToFactPerson": "Parent",

@@ -249,6 +249,12 @@ const citationPopupOptionsGroup = {
       defaultValue: "all",
     },
     {
+      optionName: "showCollectCitations",
+      type: "checkbox",
+      label: "Show menu items for collecting a group of citations",
+      defaultValue: true,
+    },
+    {
       optionName: "addShortcuts",
       type: "checkbox",
       label: "Add keyboard shortcuts to Build Citation menu items",
@@ -275,6 +281,17 @@ const citationStyleOptionsGroup = {
         { value: "italic", text: "In italic text" },
       ],
       defaultValue: "bold",
+    },
+    {
+      optionName: "namedReferences",
+      type: "select",
+      label: "Add a name to references (inline citations)",
+      values: [
+        { value: "none", text: "None" },
+        { value: "siteLabelYearHash", text: "<site>_<label>_<year>_<hash>" },
+      ],
+      comment: "NOTE: It is not generally recommended to name references unless they are used more than once.",
+      defaultValue: "none",
     },
     {
       optionName: "commaInsideQuotes",
@@ -1725,7 +1742,7 @@ const addMergeAddPersonOptionsGroup = {
       type: "checkbox",
       label:
         'Automatically do "Build All Citations" during "Save Person Data" (if site supports it) and include the citations in the biography when doing "Set Fields from Person Data"',
-      defaultValue: false,
+      defaultValue: true,
     },
     {
       optionName: "includeProfileLink",
@@ -1840,7 +1857,7 @@ const addMergeMergeEditOptionsGroup = {
       type: "checkbox",
       label:
         'Automatically do "Build All Citations" during "Save Person Data" (if site supports it) and include the citations in the biography when doing "Merge Edit from Person Data"',
-      defaultValue: false,
+      defaultValue: true,
     },
     {
       optionName: "includeProfileLink",
